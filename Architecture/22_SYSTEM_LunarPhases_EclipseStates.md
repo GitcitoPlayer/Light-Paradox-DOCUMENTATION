@@ -3,7 +3,7 @@
 ### Base Asset: EasySurvivalRPGv5 (Day/Night Module) + sistema propio de States (Light Paradox)
 ### Fuente: Diseño del cliente + documento original del programador (`Day_Night_Module.pdf`) + implementación en sesión Light Paradox
 ### Proyecto: Light Paradox · UE 5.4.4
-### Actualizado: sesión Light Paradox — `DT_CelestialEvents` v1.1 (eventos que cruzan medianoche) + `BPI_CelestialListener` / `NotifyCelestialEvent` (Etapa 1A del spawn por eventos)
+### Actualizado: sesión Light Paradox — `DT_CelestialEvents` v1.1 (eventos que cruzan medianoche) + `BPI_CelestialListener` / `NotifyCelestialEvent` (Etapa 1A) + consumidor `BP_ResourceSpawnPoint` (Etapa 1B, ver `24`) + 🔴 bug abierto del día efectivo
 
 ---
 
@@ -21,6 +21,8 @@ curso.
 - ✅ `DT_CelestialEvents` v1: detecta eventos por **hora + día del mes + mes** e imprime ENTER/EXIT en el debug log.
 - ✅ **Nuevo — v1.1:** los eventos que **cruzan medianoche** (`StartHour > EndHour`, ej. 18 → 6) funcionan. Confirmado por el usuario en juego: la luna entra el día 4 a las 18:00 y sale el día 5 a las 6:00, y el cambio de día se verificó en los Details de la instancia de `BP_DayNight`.
 - ✅ **Nuevo — Etapa 1A:** `BPI_CelestialListener` + `NotifyCelestialEvent` avisan a cualquier actor suscrito cuando un evento empieza o termina. Confirmado por log: `[Notify] Moon_Gibbous | Listeners: 0` justo después de cada ENTER y EXIT (0 listeners porque todavía no existe ningún spawn point).
+- ✅ **Nuevo — Etapa 1B:** `BP_ResourceSpawnPoint` (doc `24`) ya es el primer listener real de `BPI_CelestialListener`. Con `Moon_Gibbous` el spawn y el despawn funcionan (confirmado por el usuario).
+- 🔴 **Bug abierto (detectado al cerrar la sesión, sin diagnosticar):** `Eclipse_Lunar` solo se activa si su fila se configura para el **día 1**; en días posteriores nunca ocurre. Ver sección "Bug abierto — día efectivo" más abajo. **Esto pone en duda la validación de v1.1** (el cruce de medianoche se confirmó en la sesión anterior con `Moon_Gibbous`, que incluye el día 1 en `EventDays`).
 - 🔴 Pendientes de esta fase: prioridad de eclipses sobre lunas, aplicar Estados a jugador y enemigos, alimentar el visual (`MoonPhase`, `Eclipse Phase`). Ver "Pendientes".
 
 ---
@@ -240,6 +242,31 @@ Log confirmado:
 
 ---
 
+## 🔴 Bug abierto — día efectivo: `Eclipse_Lunar` solo ocurre en el día 1
+
+**Detectado:** cierre de la sesión del spawn por eventos (1B/1C). **Estado: 🔴 Abierto — sin diagnosticar. El usuario compartirá capturas de `CheckCelestialEvents` en la próxima sesión.**
+
+### Lo que reportó el usuario (hechos)
+1. `Moon_Gibbous` funciona: el spawn (doc `24`) se activa y se desactiva con ella.
+2. `Eclipse_Lunar` **no ocurre** en los días posteriores a los previstos por la tabla. Para poder probar el spawn, el usuario tuvo que configurar su fila para que ocurra en el **día 1**.
+3. El log de ENTER/EXIT muestra **siempre `Month 1 Day 1`** cada noche, aunque el `Day` del panel Details de la instancia de `BP_DayNight` sí avanza.
+4. Esta sesión no se modificó nada del cálculo de fechas, así que es probable que no lo haya provocado el spawn (inferencia del usuario, no verificada).
+
+### Hipótesis (todas **inferencia**, ninguna confirmada; no hay export de la función)
+- **H1 — `LocalEffectiveDay` / `LocalDayOfMonth` se quedan en 1.** Si el `Max(…, 1)` recibe siempre un valor ≤ 1, o si las fórmulas siguen leyendo un valor viejo, mes y día se calculan siempre como 1/1. Encaja con que el log diga siempre `Month1Day1`.
+- **H2 — el reemplazo de `GET Day` por `GET LocalEffectiveDay` (paso 12 de la v1.1) quedó incompleto o mal conectado.** Si una de las dos fórmulas todavía lee `Day`, o si el `SET LocalEffectiveDay` corre **después** de los `SET LocalDayOfMonth`/`LocalMonth`, se leería el valor de la iteración anterior (o el default `0`).
+- **H3 — `Day` visto por la función no es el del panel Details.** Si la función lee otra variable (por ejemplo un `Day` local o una variable duplicada), no avanzaría con el reloj. Pendiente comprobar con un `Print String` de la variable `Day` real dentro de `CheckCelestialEvents`.
+- **H4 — el nodo colapsado `ResolveEventTiming`** (propuesto en la sesión anterior). **No consta si el usuario llegó a aplicarlo.** Si se aplicó, pudo desconectarse un pin (`Day`, `Days Per Month`, `Months Per Year`) y quedar con valor por defecto.
+- **H5 — el evento se desactiva solo por `DayMatch`/`MonthMatch` contra datos de la tabla modificados** (la fila de `Eclipse_Lunar` se tocó para probar; valores exactos sin documentar).
+
+> **Nota sobre `Moon_Gibbous`:** sus `EventDays` son `1, 2, 3, 4`. Si el día efectivo se queda en 1, `Moon_Gibbous` **sigue activándose cada noche** aunque el cálculo esté roto. Por eso su buen funcionamiento **no valida** la v1.1. Es consistente con H1–H3.
+
+### Plan de diagnóstico propuesto (para la próxima sesión)
+1. Exportar `BP_DayNight CheckCelestialEvents Function.txt` y revisar: conexiones de `GET Day` / `GET LocalEffectiveDay`, orden de los `SET` y si existe `ResolveEventTiming`.
+2. `Print String` dentro de la función con las variables reales: `Day`, `LocalEffectiveDay`, `LocalDayOfMonth`, `LocalMonth` (conectadas, no texto escrito).
+3. Probar con `Day = 5` en la instancia y mirar si `LocalDayOfMonth` cambia.
+4. Restaurar la fila `Eclipse_Lunar` a `EventMonths = 3, 9` y `EventDays = 5` **solo después** de resolver el bug, y anotar aquí los valores finales.
+
 ## Pendientes para la siguiente sesión
 
 ### 1. Prioridad: el eclipse reemplaza a la luna
@@ -256,7 +283,7 @@ No bloquea el spawn por eventos: `BP_ResourceSpawnPoint` escucha por nombre de f
 
 | Pendiente | Notas |
 |---|---|
-| Aplicar el nodo colapsado `ResolveEventTiming` | Ver sección arriba |
+| Aplicar el nodo colapsado `ResolveEventTiming` | Ver sección arriba. ⏳ No consta si se aplicó; resolver primero el bug del día efectivo |
 | Exportar `CheckCelestialEvents` y validar el flujo v1.1 | No se revisó el export |
 | Confirmar con el cliente la contradicción de reglas de eclipse | Ver Diseño objetivo |
 | Confirmar fila `Eclipse_Solar` con horario diurno | Ver tabla |
@@ -312,7 +339,9 @@ CheckLight (exec)
 
 | Problema | Notas | Estado |
 |---|---|---|
-| Eventos que cruzan medianoche | ✅ Resuelto v1.1 (dato `EndHour = 6` + `LocalEffectiveDay` + `HourMatch` con `OR`) | ✅ Resuelto |
+| Eventos que cruzan medianoche | `EndHour = 6` + `LocalEffectiveDay` + `HourMatch` con `OR`. ⚠️ La hora (ENTER 18:00 / EXIT 6:00) funciona; el **día efectivo** está en duda por el bug abierto | 🟡 Parcial — reabierto |
+| 🔴 Día efectivo: `Eclipse_Lunar` solo ocurre en día 1; el log siempre dice `Month1Day1` | Ver sección "Bug abierto — día efectivo". Sin diagnosticar | 🔴 Abierto |
+| Fila `Eclipse_Lunar` de `DT_CelestialEvents` modificada para pruebas (ocurre el día 1) | Valores exactos de `EventMonths`/`EventDays` no documentados. Restaurar a `3, 9` / `5` tras el diagnóstico | ⏳ Pendiente restaurar |
 | Nodo colapsado `ResolveEventTiming` | Propuesto, sin aplicar | ⏳ Pendiente |
 | Prioridad eclipse sobre luna | Opción A o B | 🔴 Pendiente decisión |
 | Contradicción de reglas de eclipse del cliente | Ver Diseño objetivo | 🟡 Confirmar con el cliente |
@@ -334,6 +363,7 @@ CheckLight (exec)
 
 ---
 
-*Archivo actualizado — sesión Light Paradox (v1.1 cruce de medianoche + Etapa 1A notificación).*
+*Archivo actualizado — sesión Light Paradox (v1.1 cruce de medianoche + Etapa 1A notificación + cierre con Etapa 1B y bug abierto del día efectivo).*
+*Cambios del cierre: bug del día efectivo registrado con hipótesis marcadas como inferencia; validación de v1.1 degradada a parcial; `Moon_Gibbous` no valida el cálculo de días (incluye el día 1); fila `Eclipse_Lunar` modificada para pruebas anotada.*
 *Cambios: `EndHour` de las filas de prueba corregido a 6; lógica de cruce de medianoche con `LocalEffectiveDay`; `SET LocalDayOfMonth/LocalMonth` movidos dentro del loop; `BPI_CelestialListener` y `NotifyCelestialEvent` documentados; llamadas a `Notify Celestial Event` en ENTER/EXIT; nodo colapsado `ResolveEventTiming` propuesto; pendiente 1 (medianoche) cerrado; log `Es de Noche` registrado.*
 *Project: Light Paradox · Base: EasySurvivalRPGv5 · UE 5.4.4*

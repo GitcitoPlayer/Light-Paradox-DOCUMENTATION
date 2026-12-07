@@ -3,7 +3,7 @@
 ### Base Asset: EasySurvivalRPGv5
 ### Fuente: Diseño del usuario + `analisis_sistemas_spawn_mundos_abiertos.md` + inspección directa (Find in Blueprints, capturas de `SpawnItems` y `SpawnRandomItem`)
 ### Proyecto: Light Paradox · UE 5.4.4
-### Estado: Etapa 0 ✅ completa · Etapa 1A ✅ implementada · Etapa 1B ⏳ siguiente (nada de `BP_ResourceSpawnPoint` construido aún)
+### Estado: Etapa 0 ✅ · Etapa 1A ✅ · Etapa 1B ✅ implementada · Etapa 1C 🟡 parcial (`Moon_Gibbous` funciona; `Eclipse_Lunar` bloqueado por un bug de calendario ajeno al spawn, ver doc 22)
 
 ---
 
@@ -141,7 +141,39 @@ Ver detalle completo en `22_SYSTEM_LunarPhases_EclipseStates.md` (sección "Noti
 
 ---
 
-## Etapa 1B — `BP_ResourceSpawnPoint` (⏳ siguiente)
+## Etapa 1B — ✅ IMPLEMENTADA: estructura real de `BP_ResourceSpawnPoint`
+
+Confirmado por el usuario: con `Moon_Gibbous` el spawn aparece y desaparece correctamente. La estructura se validó además con dos capturas de `TrySpawn` (el usuario las compartió para revisión).
+
+### Variables (según diseño; no se re-inspeccionaron valores finales)
+`Item Handle`, `Item Amount`, `Spawn Radius`, `Max Spawn Count`, `Initial Spawn Count`, `Required Celestial Events` (Array de Name), `Despawn On Event End`, `Spawned Items` (Array de `BP_Item`). Implementa `BPI_CelestialListener`.
+
+### Funciones (cada una es una función propia dentro de `BP_ResourceSpawnPoint`; no se editan clases del asset)
+| Función | Contenido |
+|---|---|
+| `GetSpawnLocation` | Offset 2D aleatorio dentro de `Spawn Radius` + `Line Trace By Channel` hacia abajo. Outputs: `Location`, `Success` |
+| `TrySpawn(Count)` | `Has Authority` → limpia `Spawned Items` con `Local Valid Items` → `Local to Spawn = Min(Count, Max Spawn Count − Length(Spawned Items))` → `For Loop` (0 a `Local to Spawn − 1`) → `Get Spawn Location` → `Branch (Success)` → `Make Transform` + `SpawnActor BP Item` → `ADD` a `Spawned Items`. `Print String` con items activos al final |
+| `ActivateSpawnPoint` | `Print String "[Spawn] Activado"` → `Try Spawn (Count ← Initial Spawn Count)` |
+| `DeactivateSpawnPoint` | `Has Authority` → `Branch (Despawn On Event End)` → `For Each Loop (Spawned Items)` → `Is Valid` → `Destroy Actor` → `Clear` → `Print String "[Spawn] Despawn"` |
+| Eventos `OnCelestialEventStarted/Ended` | `Branch (Contains(Required Celestial Events, EventName))` → `Activate/Deactivate Spawn Point` |
+
+### Errores encontrados al revisar las capturas (corregidos con el usuario)
+1. **`Last Index` del `For Loop` de `TrySpawn`:** venía de un nodo `MIN` con un pin en `1` (en la captura). Debe ser `Local to Spawn − 1` con un nodo `Subtract (Integer)`. Con `MIN`, un cap lleno (`Local to Spawn = 0`) habría spawneado de más.
+2. **Nodos de `ActivateSpawnPoint` pegados dentro de `TrySpawn`:** `Print String "[Spawn] Activado"` y `Try Spawn (Count ← Initial Spawn Count)` estaban dentro del `Loop Body`, lo que haría que la función se llamara a sí misma (inferencia sobre la ejecución, no probado). Se movieron a `ActivateSpawnPoint`.
+> ⏳ El usuario no confirmó explícitamente que ambas correcciones se aplicaron, solo que el sistema funciona. Verificar el `Last Index` al abrir la función en la próxima sesión.
+
+### Aclaración de proceso
+`ActivateSpawnPoint` y `DeactivateSpawnPoint` **son funciones nuevas** creadas dentro de este Blueprint. No existen como clases ni se edita nada del asset.
+
+### Resultado de la prueba 1C
+| Prueba | Resultado |
+|---|---|
+| `Moon_Gibbous` | ✅ El spawn se activa y se despawnea. (Atención: sus `EventDays` incluyen el día 1; ver nota en doc 22 sobre el bug del día efectivo) |
+| `Eclipse_Lunar` | 🔴 Solo funcionó configurando su fila para el **día 1**; en días posteriores el evento nunca ocurre. No es derivado del spawn (inferencia del usuario). Ver doc 22, "Bug abierto — día efectivo" |
+| Recoger un ítem spawneado sin errores en el log | ⏳ No reportado |
+| Valores de `[Notify] ... Listeners: N` | ⏳ No reportado (se esperaba `Listeners: 1`) |
+
+## Etapa 1B — plan original de nodos (referencia histórica)
 
 ### Plan de nodos (aún sin construir)
 
@@ -199,7 +231,11 @@ El `Return Value` del `SpawnActor` va a `Add` sobre `Spawned Items` (variable re
 
 | Problema | Notas | Estado |
 |---|---|---|
-| `BP_ResourceSpawnPoint` sin construir | Etapa 1B | ⏳ Siguiente |
+| `BP_ResourceSpawnPoint` | Etapa 1B construida y funcional con `Moon_Gibbous` | ✅ Hecho |
+| 🔴 `Eclipse_Lunar` solo ocurre en el día 1 | Bug del cálculo de día efectivo en `BP_DayNight` (doc 22). Bloquea la prueba 1C con eclipse. Próxima sesión: capturas de `CheckCelestialEvents` | 🔴 Abierto |
+| Pruebas pendientes de 1C | Recoger un ítem spawneado, ver `Listeners: 1`, probar con eclipse | ⏳ Después del bug |
+| `GetSpawnLocation`: zona de spawn cuadrada, no circular | Aceptable para el MVP. Ajustar en Etapa 2 | 🟡 Baja prioridad |
+| `Print String` `[Spawn]`, `[Notify]` y `Draw Debug` del trace | Temporales. Limpiar al cerrar el MVP | ⏳ Pendiente |
 | Función `Probability` de `BP_Item` sin inspeccionar | Heredado del doc 23 | 🟡 Baja prioridad |
 | `BP_SpawnPoint` (`FindSpawnClass`, `TrySpawn`, `CheckRespawn`, `StartRespawnTimer`, `ActivateSpawnPoint`, `DeactivateSpawnPoint`, `RemoveSpawnedCharacter`) sin exportar | Necesario para Etapa 3 (enemigos) | ⏳ Pendiente |
 | Interacción `BP_Item` runtime + `Save ID` + guardado | No documentado | 🟡 Pendiente |
@@ -207,6 +243,6 @@ El `Return Value` del `SpawnActor` va a `Add` sobre `Spawned Items` (variable re
 
 ---
 
-*Archivo creado — sesión Light Paradox (plan del spawn por eventos celestiales, Etapas 0 y 1A).*
+*Archivo creado — sesión Light Paradox (plan del spawn por eventos celestiales, Etapas 0 y 1A). Actualizado al cerrar la sesión: Etapa 1B implementada, 1C parcial, bug del día efectivo registrado.*
 *Ver `22_SYSTEM_LunarPhases_EclipseStates.md` (eventos y `BPI_CelestialListener`) y `23_SYSTEM_ItemSpawner_Investigacion.md` (placeholder y `BP_SpawnPoint`).*
 *Project: Light Paradox · Base: EasySurvivalRPGv5 · UE 5.4.4*

@@ -63,4 +63,24 @@ El punto 1 (`Day` por ciclo / DataTable de eventos) pasa a: "✅ eventos que cru
 | Interacción de un `BP_Item` spawneado en runtime con `Save ID` y el sistema de guardado | No documentado. Probar recogerlo (inventario sin errores) en la prueba 1C | 🟡 Pendiente |
 
 ---
-*Actualización generada — sesión Light Paradox (cruce de medianoche + Etapa 1A + Etapa 0 del spawn)*
+
+## 3 — Adiciones de cierre de sesión (Etapa 1B + bug abierto)
+
+### 3.1 `21_SYSTEM_DayNightCycle_Migration.md` — AGREGAR a "Deuda técnica registrada"
+| Problema | Notas | Estado |
+|---|---|---|
+| 🔴 Día efectivo: `Eclipse_Lunar` solo ocurre en el día 1 y el log muestra siempre `Month1Day1` aunque `Day` avance en Details | Vive en `CheckCelestialEvents` (`BP_DayNight`). Sin diagnosticar; hipótesis (inferencia) en `22`. Capturas pendientes para la próxima sesión | 🔴 Abierto |
+
+Y REEMPLAZAR la línea del punto 1 del "Checklist de pendientes" (la del parche 1.4) por:
+"🟡 eventos que cruzan medianoche: hora OK, **día efectivo en duda** (bug abierto, ver `22`). Continuar con el diagnóstico antes de prioridad de eclipses y Estados."
+
+### 3.2 `23_SYSTEM_ItemSpawner_Investigacion.md` — AGREGAR a "Deuda técnica / hallazgos registrados"
+| Problema | Notas | Estado |
+|---|---|---|
+| `BP_ResourceSpawnPoint` ya existe (Etapa 1B) | El placeholder `BP_Item_NightOnly` + `Night Only Items` sigue activo. No tocarlo hasta que la prueba con eclipse (1C) funcione de punta a punta | ⏳ Migración pendiente del bug de calendario |
+
+### 3.3 Nota para quien retome (`22` y `24`)
+`Moon_Gibbous` incluye el día 1 en `EventDays`, así que su correcto funcionamiento **no demuestra** que el cálculo de día/mes esté bien. Probar siempre con una fila cuyo día sea > 1.
+
+---
+*Actualización generada — sesión Light Paradox (cruce de medianoche + Etapa 1A + Etapa 0 + Etapa 1B + bug abierto del día efectivo)*
